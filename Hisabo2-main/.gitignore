@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Persistent local MongoDB fallback data
+.mongo-data/
+
+# Production build output
+dist/
+dist-ssr/
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=yourshop@gmail.com
+SMTP_PASS=your-gmail-app-password
+SMTP_FROM="Hisabo <yourshop@gmail.com>"

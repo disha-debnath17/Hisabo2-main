@@ -1,0 +1,10 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    host: true, // মোবাইল ও লোকাল নেটওয়ার্কে অ্যাক্সেস পাওয়ার জন্য
+    port: 5173
+  }
+});
