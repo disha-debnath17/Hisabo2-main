@@ -38,14 +38,18 @@ app.options('*', cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
-// ৩. ডেটাবেজ কানেকশন স্টেট গার্ড
-app.use('/api', (req, res, next) => {
+// ৩. ডেটাবেজ কানেকশন স্টেট গার্ড (সার্ভারলেস কোল্ড-স্টার্টে রিকানেক্ট চেষ্টা করে)
+app.use('/api', async (req, res, next) => {
   // readyState 1 মানে MongoDB সফলভাবে কানেক্টেড
   if (mongoose.connection.readyState !== 1) {
-    console.error(`[DB Alert] Request blocked to ${req.originalUrl}. Current Mongoose readyState: ${mongoose.connection.readyState}`);
-    return res.status(503).json({
-      error: 'The database is temporarily unavailable. Check backend terminal and MongoDB connection.'
-    });
+    try {
+      await connectDB.ensureConnection();
+    } catch (error) {
+      console.error(`[DB Alert] Reconnect failed for ${req.originalUrl}: ${error.message}`);
+      return res.status(503).json({
+        error: 'The database is temporarily unavailable. Check MONGO_URI / MongoDB connection.'
+      });
+    }
   }
   return next();
 });

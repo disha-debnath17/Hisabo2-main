@@ -11,10 +11,15 @@ const router = express.Router();
 const SESSION_MAX_AGE = 365 * 24 * 60 * 60 * 1000;
 const allowedLanguages = new Set(['en', 'bn', 'hi']);
 
+// প্রোডাকশনে ফ্রন্টএন্ড ও API আলাদা সাইট হলে (যেমন দুটি vercel.app সাবডোমেইন)
+// SameSite=None + Secure দরকার, নইলে কুকি পাঠানো হয় না। ডেভে lax থাকে।
+const cookieSameSite = (process.env.SESSION_COOKIE_SAMESITE || '').trim()
+  || (process.env.NODE_ENV === 'production' ? 'none' : 'lax');
+
 const sessionCookieOptions = () => ({
   httpOnly: true,
-  secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax',
+  secure: cookieSameSite === 'none' ? true : process.env.NODE_ENV === 'production',
+  sameSite: cookieSameSite,
   path: '/api',
   maxAge: SESSION_MAX_AGE
 });

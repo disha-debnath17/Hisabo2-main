@@ -3,9 +3,10 @@
   "name": "Hisabo - Smart Shop Assistant",
   "icons": [
     {
-      "src": "/vite.svg",
+      "src": "/image%202.svg",
       "type": "image/svg+xml",
-      "sizes": "192x192 512x512"
+      "sizes": "any",
+      "purpose": "any"
     }
   ],
   "start_url": "/",

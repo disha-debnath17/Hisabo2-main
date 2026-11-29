@@ -5,6 +5,8 @@ const path = require('node:path');
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 let mongoMemoryServer = null;
+let activeUri = null;
+const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 
 const connectDB = async () => {
   const customUri = process.env.MONGO_URI;
@@ -19,6 +21,7 @@ const connectDB = async () => {
 
   try {
     const conn = await mongoose.connect(mongoUri, mongooseOptions);
+    activeUri = mongoUri;
     console.log(`✅ MongoDB connected successfully: ${conn.connection.host}`);
     return conn;
   } catch (error) {
@@ -26,9 +29,17 @@ const connectDB = async () => {
 
     // যদি .env ফাইলে ক্লাউড MONGO_URI দেওয়া থাকে
     if (customUri) {
+      if (isServerless) {
+        // সার্ভারলেসে অসীম রিট্রাই ফাংশনকে ঝুলিয়ে দেয় — স্পষ্ট এরর দিয়ে থামো
+        throw new Error(`MONGO_URI connection failed on serverless: ${error.message}. Check Atlas IP whitelist (0.0.0.0/0) and credentials.`);
+      }
       console.warn('⚠️ Retrying MongoDB connection in 5 seconds... Check MongoDB Atlas IP whitelist (0.0.0.0/0).');
       await wait(5000);
       return connectDB();
+    }
+
+    if (isServerless) {
+      throw new Error('MONGO_URI is required on serverless deployments (Vercel/Lambda). In-memory MongoDB cannot run there. Set MONGO_URI to your Atlas connection string.');
     }
 
     // লোকাল MongoDB না থাকলে প্রজেক্ট ফোল্ডারে স্থায়ী ডাটাবেজ চালু হবে
@@ -43,6 +54,7 @@ const connectDB = async () => {
       });
       const persistentUri = mongoMemoryServer.getUri();
       const conn = await mongoose.connect(persistentUri, mongooseOptions);
+      activeUri = persistentUri;
       console.log(`✅ Persistent local MongoDB connected (accounts & sessions survive restarts): ${conn.connection.host}`);
       console.warn('⚠️ Set MONGO_URI in .env to use a real MongoDB/Atlas server for production.');
       return conn;
@@ -52,6 +64,7 @@ const connectDB = async () => {
       while (mongoose.connection.readyState !== 1) {
         try {
           const conn = await mongoose.connect(mongoUri, mongooseOptions);
+          activeUri = mongoUri;
           console.log(`✅ MongoDB connected: ${conn.connection.host}`);
           return conn;
         } catch (retryError) {
@@ -66,4 +79,21 @@ const connectDB = async () => {
   }
 };
 
+// কোল্ড-স্টার্ট / ডিসকানেক্টের পরে অন-ডিমান্ড রিকানেক্ট (সার্ভারলেস গার্ডের জন্য)
+const ensureConnection = async () => {
+  if (mongoose.connection.readyState === 1) return mongoose.connection;
+  if (mongoose.connection.readyState === 2) {
+    await Promise.race([
+      new Promise((resolve) => mongoose.connection.once('connected', resolve)),
+      wait(8000)
+    ]);
+    if (mongoose.connection.readyState === 1) return mongoose.connection;
+  }
+  const uri = activeUri || process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/hisaab-kitaab';
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000, socketTimeoutMS: 45000, autoIndex: true });
+  activeUri = uri;
+  return mongoose.connection;
+};
+
 module.exports = connectDB;
+module.exports.ensureConnection = ensureConnection;
