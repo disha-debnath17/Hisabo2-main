@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Archive, ArrowLeft, ArrowUpRight, ArrowDownLeft, BarChart2, Pencil, Plus, RefreshCw, ShoppingBasket, TrendingDown, X } from 'lucide-react';
-import { api } from '../services/api';
+import { api, API_BASE } from '../services/api';
 
 const COPY = {
   en: {
@@ -331,7 +331,7 @@ export default function ShopTasksScreen({ customers = [], lang = 'en', onBack })
     setStatsError('');
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch('/api/stats/monthly', {
+      const res = await fetch(`${API_BASE}/stats/monthly`, {
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {})

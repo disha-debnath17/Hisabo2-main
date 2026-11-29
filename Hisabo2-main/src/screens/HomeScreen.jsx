@@ -4,6 +4,7 @@ import {
   Wallet, TrendingUp, UserPlus, BookOpen
 } from 'lucide-react';
 import { findPendingPromiseDueToday } from '../utils/promiseDates';
+import { API_BASE } from '../services/api';
 
 const getLocalDateString = (d = new Date()) => {
   const dateObj = new Date(d);
@@ -49,7 +50,7 @@ export default function HomeScreen({
     const fetchMonthlyData = async () => {
       try {
         const token = localStorage.getItem('token');
-        const res = await fetch('/api/stats/monthly', {
+        const res = await fetch(`${API_BASE}/stats/monthly`, {
           headers: {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {})

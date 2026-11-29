@@ -1,9 +1,13 @@
 import { translations } from '../data/translations';
 
-// মোবাইল ও পিসি উভয় ডিভাইসেই সরাসরি পিসির ব্যাকএন্ডে (Port 5000) হিট করবে
-export const API_BASE = typeof window !== 'undefined'
-  ? `http://${window.location.hostname}:5000/api`
-  : 'http://localhost:5000/api';
+// প্রোডাকশনে VITE_API_BASE সেট করলে সেটি ব্যবহার হবে (যেমন https://api.example.com/api
+// অথবা same-origin হলে '/api')। না দিলে আগের মতো লোকাল ব্যাকএন্ড (Port 5000) auto-detect।
+const configuredBase = (import.meta.env.VITE_API_BASE || '').trim().replace(/\/+$/, '');
+export const API_BASE = configuredBase
+  ? (configuredBase.startsWith('/') || configuredBase.endsWith('/api') ? configuredBase : `${configuredBase}/api`)
+  : (typeof window !== 'undefined'
+    ? `http://${window.location.hostname}:5000/api`
+    : 'http://localhost:5000/api');
 
 const OFFLINE_QUEUE_KEY = 'hisaab_offline_queue';
 
