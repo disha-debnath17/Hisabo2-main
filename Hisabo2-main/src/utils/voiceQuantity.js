@@ -1,3 +1,7 @@
+import { parsePromiseWeekday, extractDueDate } from './voiceDueDate.js';
+
+export { parsePromiseWeekday };
+
 const INDIC = { '০': '0', '১': '1', '২': '2', '৩': '3', '৪': '4', '৫': '5', '৬': '6', '৭': '7', '৮': '8', '৯': '9', '०': '0', '१': '1', '२': '2', '३': '3', '४': '4', '५': '5', '६': '6', '७': '7', '८': '8', '९': '9' };
 
 const WORD_NUMBERS = {
@@ -40,19 +44,10 @@ const ITEM_ALIASES = [
   ['anda', 'egg', 'अंडा', 'ডিম']
 ];
 
-const WEEKDAYS = [
-  { dow: 1, tokens: ['somvar', 'somwar', 'monday', 'सोमवार', 'সোমবার'] },
-  { dow: 2, tokens: ['mangal', 'tuesday', 'मंगलवार', 'মঙ্গলবার'] },
-  { dow: 3, tokens: ['budh', 'wednesday', 'बुधवार', 'বুধবার'] },
-  { dow: 4, tokens: ['guruvar', 'guruwar', 'thursday', 'गुरुवार', 'বৃহস্পতিবার'] },
-  { dow: 5, tokens: ['shukravar', 'shukrawar', 'shukarvar', 'friday', 'शुक्रवार', 'শুক্রবার'] },
-  { dow: 6, tokens: ['shani', 'shanivar', 'saturday', 'शनिवार', 'শনিবার'] },
-  { dow: 0, tokens: ['ravi', 'ravivar', 'sunday', 'रविवार', 'রবিবার'] }
-];
-
 const normalize = (text) => String(text || '')
   .replace(/[০-৯०-९]/g, (c) => INDIC[c] || c)
   .toLowerCase()
+  .replace(/[।॥]/g, ' ')
   .replace(/\.(?=\s|[a-z\u0900-\u097F\u0980-\u09FF])/g, ' ');
 
 const numberPattern = `(\\d+(?:\\.\\d+)?|${Object.keys(WORD_NUMBERS).join('|')})`;
@@ -77,18 +72,6 @@ export function parseQuantityItem(rawText) {
 }
 
 // "Shukravar tak" → the upcoming Friday (today if it is Friday).
-export function parsePromiseWeekday(rawText, now = new Date()) {
-  const text = normalize(rawText);
-  for (const { dow, tokens } of WEEKDAYS) {
-    if (tokens.some((token) => text.includes(token))) {
-      const ahead = (dow - now.getDay() + 7) % 7;
-      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead, 12, 0, 0);
-      return date;
-    }
-  }
-  return null;
-}
-
 const normName = (name) => String(name || '').toLowerCase().replace(/[^a-z\u0900-\u097F\u0980-\u09FF ]/g, '').replace(/\s+/g, ' ').trim();
 
 const aliasGroupOf = (name) => {
@@ -131,9 +114,16 @@ export function buildQuantityReview({ text, customers = [], backendName = '', ba
   const quantity = parseQuantityItem(text);
   if (!quantity) return null;
   const priced = priceQuantity(quantity, inventory);
-  const due = parsePromiseWeekday(text, now);
+  const due = extractDueDate(text, now);
   const note = `${quantity.quantity} ${quantity.unit} ${quantity.item}`;
-  const customerName = backendName && backendName !== 'Customer' ? backendName : 'Customer';
+  // ব্যাকএন্ড কখনও আইটেম/এককের নামকেই কাস্টমার ভেবে নেয় ("doodh", "litre") — সেগুলো বাদ
+  const nameLooksLikeItem = Boolean(backendName) && (
+    normName(backendName) === normName(quantity.item) ||
+    (aliasGroupOf(backendName) && aliasGroupOf(backendName) === aliasGroupOf(quantity.item)) ||
+    Object.keys(UNIT_ALIASES).includes(normName(backendName)) ||
+    Object.values(UNIT_ALIASES).includes(normName(backendName))
+  );
+  const customerName = backendName && backendName !== 'Customer' && !nameLooksLikeItem ? backendName : 'Customer';
   const matched = customers.find((c) => normName(c.name) === normName(customerName));
   const saleUnits = ['g', 'kg', 'ml', 'L', 'pcs'];
   const saleItems = priced && saleUnits.includes(quantity.unit) ? [{

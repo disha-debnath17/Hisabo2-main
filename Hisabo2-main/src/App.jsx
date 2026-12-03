@@ -19,7 +19,8 @@ import StatementsScreen from './screens/StatementsScreen';
 import PromiseIntelligenceScreen from './screens/PromiseIntelligenceScreen';
 import OfflineSyncBadge from './components/OfflineSyncBadge';
 import UpiReconcileScreen from './screens/UpiReconcileScreen';
-import { buildQuantityReview } from './utils/voiceQuantity';
+import { buildQuantityReview, parseQuantityItem } from './utils/voiceQuantity';
+import { extractDueDate } from './utils/voiceDueDate';
 import { dayKey, pendingFollowUps, markFollowReady } from './utils/promiseIntelligence';
 import {
   monthKey, isAutoEnabled, getLastSentMonth, markMonthSent,
@@ -179,6 +180,9 @@ export default function App() {
   const [manualInputText, setManualInputText] = useState('');
   const [voiceLang, setVoiceLang] = useState(() => localStorage.getItem('hisaab_voice_lang') || '');
   const micLang = voiceLang || currentLang;
+  const [longConversation, setLongConversation] = useState(() => localStorage.getItem('hisaab_voice_long') === '1');
+  const longConversationRef = useRef(longConversation);
+  const listeningIntentRef = useRef(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
 
   const transcriptRef = useRef('');
@@ -942,10 +946,18 @@ export default function App() {
             // Speech recognition failed but we may still have audio from MediaRecorder.
             // Only hard-stop if there is no mediaRecorder fallback available.
             if (!mediaRecorderRef.current) {
+              listeningIntentRef.current = false;
               clearInterval(timerRef.current);
               recognitionRef.current = null;
               setMemoryListening(false);
               setMemoryRecordError(vText.recordingError);
+            }
+          };
+
+          rec.onend = () => {
+            // লং কনভার্সেশন মোডে Chrome সাইলেন্সে সেশন বন্ধ করলে মাইক আবার চালু রাখো
+            if (longConversationRef.current && listeningIntentRef.current && !stoppingMemoryRef.current) {
+              try { rec.start(); } catch { /* session already restarting */ }
             }
           };
 
@@ -963,6 +975,7 @@ export default function App() {
       }
 
       setMemoryStarting(false);
+      listeningIntentRef.current = true;
       setMemoryListening(true);
       recordingStartedAtRef.current = Date.now();
       setRecordSeconds(0);
@@ -994,6 +1007,7 @@ export default function App() {
     const vText = VOICE_TEXTS[currentLang] || VOICE_TEXTS.en;
     if (stoppingMemoryRef.current) return;
     stoppingMemoryRef.current = true;
+    listeningIntentRef.current = false;
     clearInterval(timerRef.current);
     setMemoryListening(false);
 
@@ -1144,6 +1158,26 @@ export default function App() {
         const parsedTransactions = res.parsedData?.transactions || res.transactions || res.parsed?.transactions || [];
         
         // যদি টাকার অঙ্ক না থাকে বা শূন্য হয়, তবে রিভিউ উইন্ডো খুলবে না
+        // "2 litre doodh" / "2 pcs bread": ব্যাকএন্ড সংখ্যাটাকে টাকা ভেবে নেয়।
+        // পরিমাণ+একক থাকলে এবং টাকার শব্দ না থাকলে স্টকের দামই সঠিক হিসাব।
+        const quantityText = payload.text || '';
+        const speaksQuantity = parseQuantityItem(quantityText);
+        const speaksMoney = /taka|₹|\brs\.?\b|rupees?|টাকা|रुपये|পয়সা|paise/i.test(quantityText);
+        if (speaksQuantity && !speaksMoney) {
+          const pricedEntry = buildQuantityReview({
+            text: quantityText,
+            customers,
+            backendName: res.customer?.name || res.parsedData?.customerName || res.customerName || '',
+            backendBalance: res.customer?.balance,
+            inventory: await api.getInventory().catch(() => [])
+          });
+          if (pricedEntry) {
+            setMemoryRecordError('');
+            setVoiceReviewEntry(pricedEntry);
+            return;
+          }
+        }
+
         const validTransactions = parsedTransactions.filter(item => Number(item.amount) > 0);
         if (!validTransactions.length) {
           // পরিমাণ-ভিত্তিক কথা (যেমন "পাঁচ কিলো পেঁয়াজ") স্টকের দাম দিয়ে হিসাব হবে
@@ -1172,6 +1206,14 @@ export default function App() {
           c.name?.trim().toLowerCase() === detectedName.trim().toLowerCase()
         );
 
+        // কথায় বলা ডিউ ডেট (শুক্রবার/কাল/১০ তারিখ/next month) প্রতিশ্রুতি হিসেবে যুক্ত হবে
+        const spokenDue = extractDueDate(payload.text || res.transcript || '');
+        const todayNoon = new Date();
+        todayNoon.setHours(12, 0, 0, 0);
+        const spokenDueInDays = spokenDue
+          ? Math.max(1, Math.round((spokenDue.getTime() - todayNoon.getTime()) / 86400000))
+          : 0;
+
         setVoiceReviewEntry({
           transcript: payload.text || res.transcript || '',
           customerName: detectedName,
@@ -1179,7 +1221,13 @@ export default function App() {
           transactions: validTransactions.map((transaction) => ({
             ...transaction,
             amount: String(transaction.amount)
-          }))
+          })),
+          promises: spokenDue ? [{
+            amount: validTransactions.reduce((sum, transaction) => sum + Number(transaction.amount), 0),
+            dueDate: spokenDue.toISOString(),
+            dueInDays: spokenDueInDays,
+            note: 'Spoken due date'
+          }] : []
         });
       } else {
         const errorMessage = res?.error || t.voiceNotRecognized || 'কোনো হিসাব শনাক্ত করা যায়নি।';
@@ -2023,6 +2071,22 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  className={longConversation ? 'btn-primary' : 'btn-secondary'}
+                  style={{ padding: '6px 12px', fontSize: 12 }}
+                  title={currentLang === 'bn' ? 'মাইক চালু থাকবে, থামলে আবার শুরু হবে' : currentLang === 'hi' ? 'माइक चालू रहेगा, रुकने पर फिर शुरू' : 'Mic stays on across pauses until you stop'}
+                  onClick={() => {
+                    const next = !longConversation;
+                    setLongConversation(next);
+                    longConversationRef.current = next;
+                    localStorage.setItem('hisaab_voice_long', next ? '1' : '0');
+                  }}
+                >
+                  {longConversation
+                    ? (currentLang === 'bn' ? 'লং মোড চালু' : currentLang === 'hi' ? 'लंबा मोड चालू' : 'Long mode ON')
+                    : (currentLang === 'bn' ? 'লং কথোপকথন' : currentLang === 'hi' ? 'लंबी बातचीत' : 'Long conversation')}
+                </button>
               </div>
             </div>
 

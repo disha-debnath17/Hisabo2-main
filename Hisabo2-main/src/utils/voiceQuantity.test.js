@@ -39,6 +39,33 @@ test('piyaz spelling aliases match onion stock and produce a sale link', () => {
   assert.equal(entry.saleItems[0].inventoryItemId, 'i9');
 });
 
+test('digit+unit speech prices from stock instead of treating the digit as rupees', () => {
+  const entry = buildQuantityReview({
+    text: '2 litre doodh liya',
+    backendName: 'doodh',
+    inventory: [{ _id: 'm1', name: 'Milk', unit: 'L', unitPrice: 60 }],
+    now: NOW
+  });
+  assert.equal(entry.transactions[0].amount, '120');
+  assert.equal(entry.saleItems.length, 1);
+  assert.equal(entry.customerName, 'Customer');
+});
+
+test('a real spoken customer name is kept for quantity speech', () => {
+  const entry = buildQuantityReview({
+    text: 'Seema ne 2 litre doodh liya',
+    backendName: 'Seema',
+    inventory: [{ _id: 'm1', name: 'Milk', unit: 'L', unitPrice: 60 }],
+    now: NOW
+  });
+  assert.equal(entry.customerName, 'Seema');
+  assert.equal(entry.transactions[0].amount, '120');
+});
+
+test('Hindi danda-terminated quantity speech parses', () => {
+  assert.deepEqual(parseQuantityItem('कृष्ण ने एक किलो प्याज खरीदा।'), { quantity: 1, unit: 'kg', item: 'प्याज' });
+});
+
 test('returns null when no quantity is spoken', () => {
   assert.equal(parseQuantityItem('Ramesh 200 taka dilo'), null);
   assert.equal(parseQuantityItem(''), null);
